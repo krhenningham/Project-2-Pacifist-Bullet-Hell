@@ -16,6 +16,11 @@
             height: 100vh; 
             overflow: hidden; 
         }
+        #game-container {
+            position: relative;
+            width: 800px;
+            height: 600px;
+        }
         canvas { 
             background: #222; 
             border: 4px solid #00ff88; 
@@ -24,24 +29,84 @@
         #ui { 
             margin-bottom: 10px; 
             font-size: 18px; 
+            width: 800px;
+            display: flex;
+            justify-content: space-between;
         }
-        #instructions { 
-            margin-top: 10px; 
-            color: #aaa; 
-            text-align: center; 
-            max-width: 500px; 
-            font-size: 14px; 
+        .overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 800px;
+            height: 600px;
+            background: rgba(17, 17, 17, 0.95);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            border: 4px solid #00ff88;
+            box-sizing: border-box;
+            z-index: 10;
+        }
+        .hidden {
+            display: none !important;
+        }
+        h1 { color: #00ff88; margin-bottom: 10px; font-size: 36px; text-align: center; }
+        h2 { color: #ff4444; margin-bottom: 20px; font-size: 36px; text-align: center; }
+        p { text-align: center; }
+        button {
+            background: #00ff88;
+            color: #111;
+            border: none;
+            padding: 12px 30px;
+            font-size: 18px;
+            font-weight: bold;
+            cursor: pointer;
+            border-radius: 5px;
+            transition: 0.2s;
+        }
+        button:hover {
+            background: #fff;
+            box-shadow: 0 0 15px #00ff88;
+        }
+        .instructions-box {
+            max-width: 550px;
+            text-align: center;
+            color: #ccc;
+            line-height: 1.6;
+            margin-bottom: 30px;
+            background: #222;
+            padding: 20px;
+            border-radius: 8px;
+            border: 1px solid #444;
         }
     </style>
 </head>
 <body>
 
-    <h1>COMP 440: Project 2 Prototype</h1>
-    <div id="ui">Score (Collisions): <span id="score">0</span> | Enemies: <span id="enemyCount">0</span></div>
-    <canvas id="gameCanvas" width="800" height="600"></canvas>
-    <div id="instructions">
-        <strong>Controls:</strong> Arrow Keys to Move. SPACEBAR to Shoot.<br>
-        <span style="color: #ff6b6b;"><strong>Subversion:</strong> Shooting enemies makes them SPLIT. Force them to crash into each other to destroy them!</span>
+    <div id="ui">
+        <div>Score (Collisions): <span id="score">0</span></div>
+        <div>Enemies: <span id="enemyCount">0</span></div>
+    </div>
+
+    <div id="game-container">
+        <div id="start-screen" class="overlay">
+            <h1>PACIFIST BULLET HELL</h1>
+            <div class="instructions-box">
+                <p><strong>The Subversion:</strong> Shooting enemies does NOT kill them. It makes them <strong>SPLIT</strong> and multiply!</p>
+                <p><strong>How to Win:</strong> Stop shooting! Use your movement to bait and herd enemies into crashing into each other. Mutual collisions are the only way to destroy them.</p>
+                <strong>Controls:</strong> Arrow Keys or WASD to Move | SPACEBAR to Shoot
+            </div>
+            <button id="startBtn">START GAME</button>
+        </div>
+
+        <div id="game-over-screen" class="overlay hidden">
+            <h2>GAME OVER</h2>
+            <p style="font-size: 24px; margin-bottom: 30px;">Final Score: <span id="final-score">0</span></p>
+            <button id="restartBtn">PLAY AGAIN</button>
+        </div>
+
+        <canvas id="gameCanvas" width="800" height="600"></canvas>
     </div>
 
 <script>
@@ -49,73 +114,108 @@ const canvas = document.getElementById("gameCanvas");
 const ctx = canvas.getContext("2d");
 const scoreEl = document.getElementById("score");
 const enemyCountEl = document.getElementById("enemyCount");
+const startScreen = document.getElementById("start-screen");
+const gameOverScreen = document.getElementById("game-over-screen");
+const finalScoreEl = document.getElementById("final-score");
+const startBtn = document.getElementById("startBtn");
+const restartBtn = document.getElementById("restartBtn");
 
 let score = 0;
 let keys = {};
-let gameOverFlag = false;
+let gameActive = false;
 
-let player = { x: 400, y: 300, size: 15, speed: 5 };
+let player = { x: 400, y: 300, size: 15, speed: 4.5 };
 let bullets = [];
 let enemies = [];
 
+// Hook up button event listeners safely
+startBtn.addEventListener("click", startGame);
+restartBtn.addEventListener("click", restartGame);
+
 window.addEventListener("keydown", function(e) {
-    keys[e.key] = true;
-    if(["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].indexOf(e.code) > -1) {
+    const keyStr = e.key.toLowerCase();
+    keys[keyStr] = true;
+    if(["space", " ", "arrowup", "arrowdown", "arrowleft", "arrowright", "w", "a", "s", "d"].indexOf(keyStr) > -1) {
         e.preventDefault();
     }
 });
+
 window.addEventListener("keyup", function(e) {
-    keys[e.key] = false;
+    const keyStr = e.key.toLowerCase();
+    keys[keyStr] = false;
 });
 
 function spawnEnemy() {
-    let x = Math.random() * canvas.width;
-    let y = Math.random() * canvas.height;
-    if (Math.abs(x - player.x) < 150 && Math.abs(y - player.y) < 150) { 
-        x = (x + 300) % canvas.width; 
-    }
-    enemies.push({ x: x, y: y, size: 12, speed: 1.5, dead: false });
+    let x, y;
+    do {
+        x = Math.random() * canvas.width;
+        y = Math.random() * canvas.height;
+    } while (Math.hypot(x - player.x, y - player.y) < 250);
+
+    enemies.push({ x: x, y: y, size: 12, speed: 1.4, dead: false });
 }
 
-// Initial layout
-for(let i = 0; i < 4; i++) {
-    spawnEnemy();
+function startGame() {
+    startScreen.classList.add("hidden");
+    gameActive = true;
+    resetGameData();
+}
+
+function restartGame() {
+    gameOverScreen.classList.add("hidden");
+    gameActive = true;
+    resetGameData();
+}
+
+function resetGameData() {
+    score = 0;
+    enemies = [];
+    bullets = [];
+    player.x = 400;
+    player.y = 300;
+    keys = {};
+    for(let k = 0; k < 4; k++) spawnEnemy();
 }
 
 function update() {
-    if (gameOverFlag) return;
+    if (!gameActive) return;
 
-    // 1. Player Movement
-    if (keys["ArrowUp"] && player.y > player.size) player.y -= player.speed;
-    if (keys["ArrowDown"] && player.y < canvas.height - player.size) player.y += player.speed;
-    if (keys["ArrowLeft"] && player.x > player.size) player.x -= player.speed;
-    if (keys["ArrowRight"] && player.x < canvas.width - player.size) player.x += player.speed;
+    let dx = 0;
+    let dy = 0;
+    
+    if (keys["arrowup"] || keys["w"]) dy -= 1;
+    if (keys["arrowdown"] || keys["s"]) dy += 1;
+    if (keys["arrowleft"] || keys["a"]) dx -= 1;
+    if (keys["arrowright"] || keys["d"]) dx += 1;
 
-    // 2. Player Shooting
-    if (keys[" "] && !keys.shotTimeout) {
-        bullets.push({ x: player.x, y: player.y - player.size, vx: 0, vy: -7, size: 4 });
-        keys.shotTimeout = true;
-        setTimeout(function() { keys.shotTimeout = false; }, 200); 
+    if (dx !== 0 && dy !== 0) {
+        dx *= 0.7071;
+        dy *= 0.7071;
     }
 
-    // 3. Bullet Updates & Splitting
+    player.x += dx * player.speed;
+    player.y += dy * player.speed;
+
+    player.x = Math.max(player.size, Math.min(canvas.width - player.size, player.x));
+    player.y = Math.max(player.size, Math.min(canvas.height - player.size, player.y));
+
+    if ((keys[" "] || keys["space"]) && !keys.shotTimeout) {
+        bullets.push({ x: player.x, y: player.y - player.size, vx: 0, vy: -7, size: 4 });
+        keys.shotTimeout = true;
+        setTimeout(function() { keys.shotTimeout = false; }, 220); 
+    }
+
     for (let i = bullets.length - 1; i >= 0; i--) {
         let b = bullets[i];
         b.y += b.vy; 
-        
-        if (b.y < 0) { 
-            bullets.splice(i, 1); 
-            continue; 
-        }
+        if (b.y < 0) { bullets.splice(i, 1); continue; }
 
         for (let j = 0; j < enemies.length; j++) {
             let e = enemies[j];
             if (e.dead) continue;
             
-            let dist = Math.hypot(b.x - e.x, b.y - e.y);
-            if (dist < b.size + e.size) {
+            if (Math.hypot(b.x - e.x, b.y - e.y) < b.size + e.size) {
                 bullets.splice(i, 1);
-                // Subversion triggering mechanics
                 enemies.push({ x: e.x + 25, y: e.y + 10, size: e.size, speed: e.speed, dead: false });
                 e.x -= 25; 
                 break;
@@ -123,7 +223,6 @@ function update() {
         }
     }
 
-    // 4. Enemy Movement and Marking Collisions
     for (let i = 0; i < enemies.length; i++) {
         let e = enemies[i];
         if (e.dead) continue;
@@ -132,22 +231,18 @@ function update() {
         e.x += Math.cos(angle) * e.speed;
         e.y += Math.sin(angle) * e.speed;
 
-        // Verify Player Hits
-        let distToPlayer = Math.hypot(player.x - e.x, player.y - e.y);
-        if (distToPlayer < player.size + e.size) {
-            gameOverFlag = true;
-            alert("Game Over! Final Score: " + score);
-            resetGame();
+        if (Math.hypot(player.x - e.x, player.y - e.y) < player.size + e.size) {
+            gameActive = false;
+            finalScoreEl.innerText = score;
+            gameOverScreen.classList.remove("hidden");
             return;
         }
 
-        // Compare against other enemies safely
         for (let j = i + 1; j < enemies.length; j++) {
             let other = enemies[j];
             if (other.dead) continue;
 
-            let distBetween = Math.hypot(e.x - other.x, e.y - other.y);
-            if (distBetween < e.size + other.size) {
+            if (Math.hypot(e.x - other.x, e.y - other.y) < e.size + other.size) {
                 e.dead = true;
                 other.dead = true;
                 score += 2;
@@ -155,12 +250,8 @@ function update() {
         }
     }
 
-    // Clean up dead objects safely after loop processing finishes
     enemies = enemies.filter(e => !e.dead);
-
-    if (enemies.length < 3) { 
-        spawnEnemy(); 
-    }
+    if (enemies.length < 3) spawnEnemy();
 
     scoreEl.innerText = score;
     enemyCountEl.innerText = enemies.length;
@@ -169,39 +260,24 @@ function update() {
 function draw() {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    // Render Green Player
     ctx.fillStyle = "#00ff88";
     ctx.beginPath();
     ctx.arc(player.x, player.y, player.size, 0, Math.PI * 2);
     ctx.fill();
 
-    // Render Yellow Bullets
     ctx.fillStyle = "#ffff00";
-    bullets.forEach(function(b) {
+    bullets.forEach(b => {
         ctx.beginPath();
         ctx.arc(b.x, b.y, b.size, 0, Math.PI * 2);
         ctx.fill();
     });
 
-    // Render Red Enemies
     ctx.fillStyle = "#ff4444";
-    enemies.forEach(function(e) {
-        if (!e.dead) {
-            ctx.beginPath();
-            ctx.arc(e.x, e.y, e.size, 0, Math.PI * 2);
-            ctx.fill();
-        }
+    enemies.forEach(e => {
+        ctx.beginPath();
+        ctx.arc(e.x, e.y, e.size, 0, Math.PI * 2);
+        ctx.fill();
     });
-}
-
-function resetGame() {
-    score = 0;
-    enemies = [];
-    bullets = [];
-    player.x = 400;
-    player.y = 300;
-    for(let k=0; k<4; k++) spawnEnemy();
-    gameOverFlag = false;
 }
 
 function loop() {
